@@ -1,0 +1,22 @@
+[Unit]
+Description=polylab collector
+After=network-online.target
+
+[Service]
+Type=simple
+User=polylab
+WorkingDirectory=/opt/polylab
+ExecStart=/opt/polylab/venv/bin/python -m polylab.cli collect --db /opt/polylab/data/live.db --interval 300
+Restart=always
+RestartSec=30
+StandardOutput=append:/var/log/polylab/collector.log
+StandardError=append:/var/log/polylab/collector.log
+
+# 采集阶段不需要任何密钥, 所以顺手锁死
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/polylab/data /var/log/polylab
+
+[Install]
+WantedBy=multi-user.target
