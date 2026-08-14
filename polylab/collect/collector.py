@@ -55,7 +55,15 @@ def _f(v):
         return None
 
 
-def fetch_markets(client, page=500, max_pages=60):
+def fetch_markets(client, page=100, max_pages=100):
+    """
+    扫全站活跃市场。
+
+    Gamma 把 limit 硬顶在 100 —— 请求 500 也只返回 100。所以:
+      - offset 必须按**实际返回条数**推进, 不能按请求的页大小
+      - 终止条件只能是"这一页空了", 不能是"返回数 < 请求数" —— 后者会让
+        第一页就被误判成最后一页, 全站扫描退化成只看前 100 个市场
+    """
     out, off = [], 0
     for _ in range(max_pages):
         b = _get(client, f"{GAMMA}/markets",
@@ -63,9 +71,7 @@ def fetch_markets(client, page=500, max_pages=60):
         if not b:
             break
         out.extend(b)
-        if len(b) < page:
-            break
-        off += page
+        off += len(b)
         time.sleep(REQ_DELAY)
     return out
 
