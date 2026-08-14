@@ -111,6 +111,7 @@ def collect_once(db_path, max_vol_24h=20000.0, limit=400):
     """扫全站, 对成交量低于阈值的长尾市场抓订单簿快照。"""
     conn = connect(db_path)
     n_books = 0
+    now_iso = now()
     with httpx.Client(headers={"User-Agent": "polylab/0.1"}) as c:
         markets = fetch_markets(c)
         picked = []
@@ -122,10 +123,25 @@ def collect_once(db_path, max_vol_24h=20000.0, limit=400):
                 continue
             if not m.get("enableOrderBook", True):
                 continue
-            picked.append((cid, _jf(m.get("clobTokenIds"), [])))
+            end = m.get("endDate") or ""
+            # 僵尸市场: end_date 早已过去, Gamma 却仍标 active/未 closed ——
+            # 多半卡在 UMA 争议里, 可能永远不结算。不剔掉的话它们会排在
+            # "临近结算优先"的最前面白占名额(实测约 96 个), 而 residual 的
+            # days_left 检查本来就会把负值全跳过。
+            if end and end < now_iso:
+                continue
+            picked.append((end or "9999", cid, _jf(m.get("clobTokenIds"), [])))
         conn.commit()
 
-        for cid, tokens in picked[:limit]:
+        # 合格市场(约 2000)远多于 limit, 所以"取哪 400 个"必须是有意识的选择,
+        # 不能听凭 Gamma 的默认返回顺序。按 end_date 升序 —— 临近结算的优先:
+        #   - 契合 residual(它本来就只碰 10 天内结算的)
+        #   - 结算得快 = 已结算交易数攒得快 = 晋级判定能早点跑得动
+        # 代价是远期市场基本采不到。ISO 时间串可直接字典序比较;
+        # 没有 end_date 的用 "9999" 兜底, 排到最后。
+        picked.sort(key=lambda x: x[0])
+
+        for _, cid, tokens in picked[:limit]:
             for tid in tokens:
                 r = fetch_book(c, tid)
                 time.sleep(REQ_DELAY)
@@ -143,8 +159,13 @@ def collect_once(db_path, max_vol_24h=20000.0, limit=400):
 def collect_resolutions(db_path):
     """回填已结算市场的结果。没有这张表, 回测算不出真实盈亏。"""
     conn = connect(db_path)
+    # 只回查 end_date 已过的市场。开放中的市场永远不会写进 resolutions
+    # (下面 not closed 就 continue), 不加这个条件的话它们每轮都被重查一遍,
+    # 而 markets 表只增不减 —— 开销会随采集时间无限膨胀, 每轮迟早超过采集间隔。
     rows = conn.execute("""SELECT condition_id, token_ids FROM markets
-        WHERE condition_id NOT IN (SELECT condition_id FROM resolutions)""").fetchall()
+        WHERE condition_id NOT IN (SELECT condition_id FROM resolutions)
+          AND end_date IS NOT NULL AND end_date <> '' AND end_date < ?""",
+        (now(),)).fetchall()
     n = 0
     with httpx.Client(headers={"User-Agent": "polylab/0.1"}) as c:
         for cid, _ in rows:
