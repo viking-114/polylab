@@ -1,5 +1,16 @@
 # polylab
 
+## Overview
+
+`polylab` is a research workbench for Polymarket long-tail strategies featuring six isolated strategy labs under a unified paper orderbook matching engine, risk controller, and promotion gate.
+
+**Designed to prevent self-deception rather than curve-fit profits:**
+- **Martingale null-control synthetic testing**: Generates efficient-market price paths where any valid strategy must lose money to fees and spread — immediately exposing lookahead bias, mid-price fill bugs, or missing fee accounting.
+- **Sensitivity (edge) sanity checks**: Verifies strategies reliably trigger on known injected market inefficiencies before testing on real collected snapshots.
+- **Sidak multiple-testing correction**: Applies strict `critical_z(6)` promotion thresholds and pre-registered `min_resolved_trades` gates to guard against multi-strategy overfitting.
+
+---
+
 Polymarket 长尾策略实验台。六个互相隔离的策略实验室，统一的纸面撮合、风控和晋级评估。
 
 **这个系统的设计目标不是赚钱，是不让你骗自己。**
